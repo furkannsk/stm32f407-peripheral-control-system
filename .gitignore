@@ -1,0 +1,16 @@
+# STM32CubeIDE derleme çıktıları
+Debug/
+Release/
+*.o
+*.d
+*.su
+*.cyclo
+*.elf
+*.bin
+*.hex
+*.map
+*.list
+
+# IDE yerel ayarları
+.settings/
+*.launch
