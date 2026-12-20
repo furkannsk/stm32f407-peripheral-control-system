@@ -21,12 +21,22 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include <string.h>
+#include <stdio.h>
+#include "ring_buffer.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-
+	typedef struct
+	{
+		UART_HandleTypeDef *huart ;
+		uint8_t rx_byte;
+		uint8_t cmd_index  ;
+		RingBuffer_t rx_buffer;
+		char cmd_buffer [32] ;
+		char tx_buffer  [100] ;
+	}UART_Ex_t;
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -48,6 +58,8 @@ DAC_HandleTypeDef hdac;
 TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim4;
 
+UART_HandleTypeDef huart2;
+
 /* USER CODE BEGIN PV */
 	volatile uint8_t  mod        = 0     ; // 1.  değişken
 	volatile uint32_t sayac      = 0     ; // 2.  değişken
@@ -59,6 +71,13 @@ TIM_HandleTypeDef htim4;
 			 uint16_t dacOkunan  = 0     ; // 8.  değişken
 			 uint16_t dacHata    = 0     ; // 9.  değişken
 			 uint8_t  dacDurum   = 0     ; // 10. değişken
+			 char deneme []     = "abcd\r\n" ;
+			 char gonderilendeger[] ="\r\nMOD 0 Aktif\r\n";
+			 char gonderilendeger1[] ="\r\nMOD 1 Aktif\r\n";
+			 char gonderilendeger2[] ="\r\nBilinmeyen Komut\r\n";
+			 uint32_t  SonRapor = 0 ;
+			 UART_Ex_t uart2_ex;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -69,6 +88,7 @@ static void MX_ADC1_Init(void);
 static void MX_TIM4_Init(void);
 static void MX_ADC2_Init(void);
 static void MX_DAC_Init(void);
+static void MX_USART2_UART_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
@@ -92,7 +112,7 @@ int main(void)
   /* MCU Configuration--------------------------------------------------------*/
 
   /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
-kğ  HAL_Init();
+  HAL_Init();
 
   /* USER CODE BEGIN Init */
 
@@ -112,10 +132,19 @@ kğ  HAL_Init();
   MX_TIM4_Init();
   MX_ADC2_Init();
   MX_DAC_Init();
+  MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
+  uart2_ex.huart=&huart2;
+  uart2_ex.cmd_index=0;
+
+
+
   HAL_TIM_Base_Start_IT(&htim2);
   HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_2);
   HAL_DAC_Start(&hdac, DAC_CHANNEL_1);
+  HAL_UART_Transmit(uart2_ex.huart,(uint8_t *) deneme, strlen(deneme), 10);
+  Init_RB(&uart2_ex.rx_buffer);
+  HAL_UART_Receive_IT(uart2_ex.huart,&uart2_ex.rx_byte, 1);
 
   /* USER CODE END 2 */
 
@@ -191,7 +220,59 @@ kğ  HAL_Init();
 	  		  		}
   }
 
+  if((HAL_GetTick()-SonRapor)>=1000)
+  {
+	  SonRapor=HAL_GetTick();
+	  snprintf(uart2_ex.tx_buffer,sizeof(uart2_ex.tx_buffer),"\r\n MOD:%u ADC:%u PWM:%u DAC_H:%u DAC_O:%u \r\n", mod, adcDeger, PwmDuty, dacHedef, dacOkunan);
+	  HAL_UART_Transmit(uart2_ex.huart, (uint8_t *)uart2_ex.tx_buffer, strlen(uart2_ex.tx_buffer), 50);
+
+
   }
+  uint8_t gelen_veri;
+
+  if(Pop_RB(&uart2_ex.rx_buffer, &gelen_veri) ==1)
+   {
+
+ 	  HAL_UART_Transmit(uart2_ex.huart, &gelen_veri, 1, 10);
+
+  if(gelen_veri == '\r' || gelen_veri == '\n')
+   {
+ 	  	  if (uart2_ex.cmd_index >0)
+ 	  	  {
+ 	  		uart2_ex.cmd_buffer[uart2_ex.cmd_index] = '\0';
+ 	  		if(strcmp(uart2_ex.cmd_buffer,"mod0")==0)
+ 	  		{
+ 	  			mod=0;
+ 	  			HAL_UART_Transmit(uart2_ex.huart,(uint8_t *) gonderilendeger,strlen(gonderilendeger), 50);
+ 	  		}
+ 	  		else if((strcmp(uart2_ex.cmd_buffer,"mod1")==0))
+ 	  		{
+ 	  			mod=1;
+ 	  			HAL_UART_Transmit(uart2_ex.huart,(uint8_t *) gonderilendeger1,strlen(gonderilendeger1), 50);
+ 	  		}
+ 	  		else if(strcmp(uart2_ex.cmd_buffer,"durum")==0)
+ 	  		{
+ 	  			snprintf(uart2_ex.tx_buffer,sizeof(uart2_ex.tx_buffer),"\r\n MOD:%u ADC:%u PWM:%u DAC_H:%u DAC_O:%u \r\n", mod, adcDeger, PwmDuty, dacHedef, dacOkunan);
+ 	  			HAL_UART_Transmit(uart2_ex.huart, (uint8_t *)(uart2_ex.tx_buffer), strlen(uart2_ex.tx_buffer), 50);
+ 	  		}
+ 	  		else
+ 	  		{
+ 	  			HAL_UART_Transmit(uart2_ex.huart, (uint8_t *)gonderilendeger2, strlen(gonderilendeger2), 50);
+ 	  		}
+
+
+ 	  		uart2_ex.cmd_index =0;
+ 	  	  }
+   }
+ 	  	  else if(uart2_ex.cmd_index<31)
+ 	  	  {
+ 	  		uart2_ex.cmd_buffer[uart2_ex.cmd_index]=gelen_veri ;
+ 	  		uart2_ex.cmd_index++;
+ 	  	  }
+
+   }
+  }
+
   /* USER CODE END 3 */
 }
 
@@ -489,6 +570,39 @@ static void MX_TIM4_Init(void)
 }
 
 /**
+  * @brief USART2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART2_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART2_Init 0 */
+
+  /* USER CODE END USART2_Init 0 */
+
+  /* USER CODE BEGIN USART2_Init 1 */
+
+  /* USER CODE END USART2_Init 1 */
+  huart2.Instance = USART2;
+  huart2.Init.BaudRate = 115200;
+  huart2.Init.WordLength = UART_WORDLENGTH_8B;
+  huart2.Init.StopBits = UART_STOPBITS_1;
+  huart2.Init.Parity = UART_PARITY_NONE;
+  huart2.Init.Mode = UART_MODE_TX_RX;
+  huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+  if (HAL_UART_Init(&huart2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART2_Init 2 */
+
+  /* USER CODE END USART2_Init 2 */
+
+}
+
+/**
   * @brief GPIO Initialization Function
   * @param None
   * @retval None
@@ -564,9 +678,14 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 		}
 
 	}
-
-
-
+}
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+	if(huart->Instance ==USART2)
+	{
+		Push_RB(&uart2_ex.rx_buffer, uart2_ex.rx_byte);
+		HAL_UART_Receive_IT(uart2_ex.huart, &uart2_ex.rx_byte, 1);
+	}
 }
 /* USER CODE END 4 */
 
